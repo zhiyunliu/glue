@@ -59,8 +59,8 @@ type ServiceInstance struct {
 }
 
 type ServerItem struct {
-	ServiceName string
-	EndpointURL string //scheme://host:port/path
+	ServiceName string `json:"service_name"`
+	EndpointURL string `json:"endpoint_url"` //scheme://host:port/path
 }
 
 type ServiceList struct {
