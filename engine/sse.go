@@ -57,7 +57,7 @@ func processSSEv2(ctx context.Context, v any) (ok bool, err error) {
 func processSSEEvents(resp context.Response, nextEvent nextSSEEvent) (err error) {
 	prepareSSEResponse(resp)
 	// 先把响应头发出去，避免首个事件迟迟不来时客户端触发 response header 超时。
-	flushSSEResponse(resp)
+	flushfirstHeartbeatResponse(resp)
 	defer flushSSEResponse(resp)
 
 	for {
@@ -86,7 +86,15 @@ func prepareSSEResponse(resp context.Response) {
 	}
 }
 
-func flushSSEResponse(resp context.Response) {
-	_ = resp.WriteBytes([]byte{})
+func flushSSEResponse(resp context.Response, defaultBytes ...byte) {
+	_ = resp.WriteBytes(defaultBytes)
+	resp.Flush()
+}
+
+func flushfirstHeartbeatResponse(resp context.Response) {
+	evt := xsse.NewHeartbeatEvent()
+	if err := xsse.Encode(IoWriterWrapper(resp.WriteBytes), evt); err != nil {
+		_ = resp.WriteBytes([]byte{})
+	}
 	resp.Flush()
 }
