@@ -120,26 +120,25 @@ func (app *ServiceApp) initApp() error {
 	if app.options.cmdConfigFile == "" && len(app.options.configSources) == 0 {
 		return fmt.Errorf("configFile必须参数")
 	}
-	if !xfile.Exists(app.options.cmdConfigFile) {
-		// global.Mode = string(app.options.setting.Mode)
-		// global.LocalIp = xnet.GetLocalIP(app.options.setting.IpMask)
-		return fmt.Errorf("config file [%s] 不存在", app.options.cmdConfigFile)
-	}
 	configSources := app.options.configSources
-
-	absCmdFile, err := filepath.Abs(app.options.cmdConfigFile)
-	if err != nil {
-		return err
+	if len(app.options.cmdConfigFile) != 0 {
+		absCmdFile, err := filepath.Abs(app.options.cmdConfigFile)
+		if err != nil {
+			return err
+		}
+		if xfile.Exists(app.options.cmdConfigFile) {
+			log.Info("config-file:", absCmdFile)
+			configSources = append(configSources, file.NewSource(app.options.cmdConfigFile))
+		} else {
+			log.Warnf("config-file:[%s] does not exist", absCmdFile)
+		}
 	}
-	log.Info("config-file:", absCmdFile)
-	configSources = append(configSources, file.NewSource(app.options.cmdConfigFile))
-
 	configSources = app.deduplicateConfigSource(configSources)
 
 	app.options.Config = config.New(config.WithSource(configSources...))
-	err = app.options.Config.Load()
+	err := app.options.Config.Load()
 	if err != nil {
-		return fmt.Errorf("config.Load:%s,Error:%+v", app.options.cmdConfigFile, err)
+		return fmt.Errorf("config.Load.Error:%+v", err)
 	}
 	log.Info("serviceApp load appSetting")
 	if err = app.loadAppSetting(); err != nil {
