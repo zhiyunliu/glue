@@ -72,6 +72,16 @@ func GetError(err error, query string, args ...interface{}) error {
 	return xdb.NewError(err, query, Unwrap(args...))
 }
 
+// emptyResultError 结果集没有读到数据时，区分"真正的空结果"和"读取过程中出错"
+// rows.Next() 返回 false 有两种情况：数据已读完，或读取出错（连接中断、超时、ctx 取消等），
+// 必须通过 rows.Err() 区分，否则读取错误会被当成空结果吞掉
+func emptyResultError(rows *sql.Rows) error {
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	return xdb.ErrEmptyError
+}
+
 // 解析数据结果
 func ResolveFirstDataResult(proto string, rows *sql.Rows, result any) (err error) {
 	rv := reflect.ValueOf(result)
@@ -99,7 +109,7 @@ func ResolveFirstDataResult(proto string, rows *sql.Rows, result any) (err error
 			}
 			err = scanIntoMap(mapval, values, columns)
 		} else {
-			return xdb.ErrEmptyError
+			return emptyResultError(rows)
 		}
 
 	case reflect.Struct:
@@ -116,7 +126,7 @@ func ResolveFirstDataResult(proto string, rows *sql.Rows, result any) (err error
 			}
 			err = scanInToStruct(fields, rv, columns, values)
 		} else {
-			return xdb.ErrEmptyError
+			return emptyResultError(rows)
 		}
 	default:
 		return &xdb.InvalidArgTypeError{Type: rv.Type()}
@@ -160,6 +170,8 @@ func ResolveScalar(proto string, rows *sql.Rows) (val any, err error) {
 			return
 		}
 		val = values[0]
+	} else if err = rows.Err(); err != nil {
+		return
 	}
 	if val == nil {
 		return
@@ -191,6 +203,7 @@ func ResolveFirstRow(proto string, rows *sql.Rows) (dataRows xdb.Row, err error)
 		err = scanIntoMap(reflect.ValueOf(mapValue), values, columns)
 		return mapValue, err
 	}
+	err = rows.Err()
 	return
 }
 
@@ -212,6 +225,8 @@ func ResolveRows(proto string, rows *sql.Rows) (dataRows xdb.Rows, err error) {
 		}
 		dataRows = append(dataRows, mapValue)
 	}
+	// rows.Next() 返回 false 可能是读取出错，需要检查 rows.Err()
+	err = rows.Err()
 	return
 }
 
@@ -224,6 +239,8 @@ func ResolveMultiRows(proto string, rows *sql.Rows) (datasetRows []xdb.Rows, err
 		}
 		datasetRows = append(datasetRows, setRows)
 		if !rows.NextResultSet() {
+			// NextResultSet 返回 false 可能是切换结果集时出错
+			err = rows.Err()
 			return
 		}
 	}
@@ -417,6 +434,8 @@ func resolveRowsToStruct(proto string, rows *sql.Rows, itemType reflect.Type) (r
 			reflectResults = reflect.Append(reflectResults, itemVal.Elem())
 		}
 	}
+	// rows.Next() 返回 false 可能是读取出错，需要检查 rows.Err()
+	err = rows.Err()
 	return
 }
 
@@ -441,6 +460,9 @@ func resolveRowsToMap(proto string, rows *sql.Rows, itemType reflect.Type) (refl
 		// 创建一个新的 map 实例，键和值的类型是 result 中 map 的类型
 		mapval := reflect.MakeMap(itemType)
 		err = scanIntoMap(mapval, values, columns)
+		if err != nil {
+			return
+		}
 		if isPtr {
 			mapPtr := reflect.New(itemType)
 			mapPtr.Elem().Set(mapval)
@@ -449,6 +471,8 @@ func resolveRowsToMap(proto string, rows *sql.Rows, itemType reflect.Type) (refl
 			reflectResults = reflect.Append(reflectResults, mapval)
 		}
 	}
+	// rows.Next() 返回 false 可能是读取出错，需要检查 rows.Err()
+	err = rows.Err()
 	return
 }
 
@@ -458,6 +482,7 @@ func resolveRowsToReader(proto string, rows *sql.Rows, reader xdb.DataRowReader)
 		rowItem := reader.GetNewRow()
 		err = ResolveFirstDataResult(proto, rows, rowItem)
 		if err != nil {
+			// ErrEmptyError 仅表示结果集正常读完；读取过程中的错误由 ResolveFirstDataResult 原样返回
 			if errors.Is(err, xdb.ErrEmptyError) {
 				return nil
 			}
