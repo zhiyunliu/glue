@@ -95,7 +95,9 @@ func (c *Client) connect() (err error) {
 		}),
 	}
 
-	if c.setting.Snappy {
+	if c.setting.Compressor != "" {
+		dialOptions = append(dialOptions, grpc.WithDefaultCallOptions(grpc.UseCompressor(c.setting.Compressor)))
+	} else if c.setting.Snappy {
 		dialOptions = append(dialOptions, grpc.WithDefaultCallOptions(grpc.UseCompressor(Snappy)))
 	}
 
