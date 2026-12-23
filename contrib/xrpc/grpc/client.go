@@ -14,6 +14,7 @@ import (
 	"github.com/zhiyunliu/glue/xrpc"
 	"github.com/zhiyunliu/golibs/bytesconv"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/resolver"
 )
@@ -91,6 +92,7 @@ func (c *Client) connect() (err error) {
 		grpc.WithDefaultServiceConfig(string(c.setting.ServerConfig)),
 		grpc.WithResolvers(c.balancerBuilder),
 		grpc.WithConnectParams(grpc.ConnectParams{
+			Backoff:           backoff.DefaultConfig,
 			MinConnectTimeout: time.Duration(c.setting.ConnTimeout) * time.Second,
 		}),
 	}
