@@ -51,12 +51,7 @@ func (w *watcher) Next() ([]*registry.ServiceInstance, error) {
 		return nil, w.ctx.Err()
 	case <-w.watchChan:
 	}
-	res, err := w.cli.SelectInstances(vo.SelectInstancesParam{
-		ServiceName: w.serviceName,
-		GroupName:   w.groupName,
-		Clusters:    w.clusters,
-		HealthyOnly: true,
-	})
+	res, err := selectInstances(w.cli, w.serviceName, w.groupName, w.clusters, true)
 	if err != nil {
 		return nil, err
 	}

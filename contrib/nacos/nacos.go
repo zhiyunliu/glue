@@ -54,9 +54,10 @@ type ServerConfig struct {
 
 func GetClientParam(cfg config.Config) (param *vo.NacosClientParam, err error) {
 	clientConfig := &ClientConfig{
-		LogDir:              "../logs/nacos",
-		CacheDir:            "../conf/nacos",
-		NotLoadCacheAtStart: true,
+		LogDir:               "../logs/nacos",
+		CacheDir:             "../conf/nacos",
+		NotLoadCacheAtStart:  true,
+		UpdateCacheWhenEmpty: true, // 服务全部下线时必须更新缓存,否则会一直使用已下线的实例
 	}
 	serverConfigs := []ServerConfig{}
 

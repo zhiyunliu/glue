@@ -175,12 +175,7 @@ func (r Registry) GetService(_ context.Context, serviceName string, opts ...regi
 		opts[i](getOpt)
 	}
 
-	res, err := r.cli.SelectInstances(vo.SelectInstancesParam{
-		ServiceName: serviceName,
-		GroupName:   r.opts.Group,
-		Clusters:    r.opts.GetClusters(),
-		HealthyOnly: getOpt.HealthyOnly,
-	})
+	res, err := selectInstances(r.cli, serviceName, r.opts.Group, r.opts.GetClusters(), getOpt.HealthyOnly)
 	if err != nil {
 		return nil, err
 	}

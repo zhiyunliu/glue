@@ -2,6 +2,7 @@ package balancer
 
 import (
 	"context"
+	"errors"
 	"net/url"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"github.com/zhiyunliu/glue/log"
 	"github.com/zhiyunliu/glue/registry"
 	"google.golang.org/grpc/attributes"
+	"google.golang.org/grpc/balancer"
 	"google.golang.org/grpc/resolver"
 )
 
@@ -64,13 +66,14 @@ func (r *registrarResolver) doWatch() {
 		return
 	}
 
+	//必须在启动协程前Add，否则与Close中的Wait并发时会panic
+	r.waitGroup.Add(3)
 	go r.watchResolver()
 	go r.watchRegistrar()
 	go r.tickRefresh()
 }
 
 func (r *registrarResolver) watchResolver() {
-	r.waitGroup.Add(1)
 	defer func() {
 		r.waitGroup.Done()
 		log.Infof("grpc.watchResolver.exit.%s", r.serviceName)
@@ -95,18 +98,11 @@ func (r *registrarResolver) watchResolver() {
 			continue
 		}
 
-		err = r.clientConn.UpdateState(resolver.State{Addresses: addresses})
-		if err != nil {
-			log.Errorf("grpc:watchResolver.UpdateState=%s,error:%+v", r.serviceName, err)
-		} else {
-			r.updateLastSrvAddrs(addresses)
-		}
-
+		r.updateState("watchResolver", addresses)
 	}
 }
 
 func (r *registrarResolver) watchRegistrar() {
-	r.waitGroup.Add(1)
 	defer func() {
 		r.waitGroup.Done()
 		log.Infof("grpc.watchRegistrar.exit.%s", r.serviceName)
@@ -145,12 +141,7 @@ func (r *registrarResolver) watchRegistrar() {
 				continue
 			}
 			addresses := r.buildAddress(instances)
-			err = r.clientConn.UpdateState(resolver.State{Addresses: addresses})
-			if err != nil {
-				log.Errorf("grpc:watchRegistrar.UpdateState=%s,error:%+v", r.serviceName, err)
-			} else {
-				r.updateLastSrvAddrs(addresses)
-			}
+			r.updateState("watchRegistrar", addresses)
 		}
 	}
 }
@@ -159,7 +150,6 @@ func (r *registrarResolver) watchRegistrar() {
 func (r *registrarResolver) tickRefresh() {
 	ticker := time.NewTicker(time.Second * 30) //30s刷新一次
 
-	r.waitGroup.Add(1)
 	defer func() {
 		ticker.Stop()
 		r.waitGroup.Done()
@@ -177,10 +167,29 @@ func (r *registrarResolver) tickRefresh() {
 
 }
 
+// 通知grpc更新服务地址，并记录已生效的地址
+func (r *registrarResolver) updateState(from string, addresses []resolver.Address) {
+	err := r.clientConn.UpdateState(resolver.State{Addresses: addresses})
+	// 地址为空时grpc固定返回ErrBadResolverState，但旧连接已被移除，状态已经生效
+	if err != nil && !(len(addresses) == 0 && errors.Is(err, balancer.ErrBadResolverState)) {
+		log.Errorf("grpc:%s.UpdateState=%s,error:%+v", from, r.serviceName, err)
+		return
+	}
+	if len(addresses) == 0 {
+		log.Warnf("grpc:%s.UpdateState=%s,没有可用的服务实例", from, r.serviceName)
+	}
+	r.updateLastSrvAddrs(addresses)
+}
+
 // 检查服务是否存在变动
 func (r *registrarResolver) checkChange(addresses []resolver.Address) bool {
 	r.rwMutex.RLock()
 	defer r.rwMutex.RUnlock()
+
+	//首次解析，即使为空也需要通知grpc，否则请求会一直阻塞到超时
+	if r.lastSrvAddrs == nil {
+		return true
+	}
 
 	//服务数量不一致
 	if len(addresses) != len(r.lastSrvAddrs) {

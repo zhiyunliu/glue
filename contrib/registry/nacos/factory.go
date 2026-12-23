@@ -5,8 +5,10 @@ import (
 	"strings"
 
 	"github.com/nacos-group/nacos-sdk-go/v2/clients"
+	"github.com/nacos-group/nacos-sdk-go/v2/clients/naming_client"
 	"github.com/nacos-group/nacos-sdk-go/v2/common/constant"
 	"github.com/nacos-group/nacos-sdk-go/v2/model"
+	"github.com/nacos-group/nacos-sdk-go/v2/vo"
 	"github.com/zhiyunliu/glue/config"
 	"github.com/zhiyunliu/glue/contrib/nacos"
 	"github.com/zhiyunliu/glue/registry"
@@ -67,6 +69,27 @@ func (f *nacosFactory) Create(cfg config.Config) (registry.Registrar, error) {
 
 func init() {
 	registry.Register(&nacosFactory{})
+}
+
+// selectInstances 查询可用的服务实例，过滤条件与cli.SelectInstances一致。
+// 不直接使用cli.SelectInstances：它在实例列表为空时返回error，调用方无法区分"全部下线"和"查询失败"。
+func selectInstances(cli naming_client.INamingClient, serviceName, groupName string, clusters []string, healthyOnly bool) ([]model.Instance, error) {
+	instances, err := cli.SelectAllInstances(vo.SelectAllInstancesParam{
+		ServiceName: serviceName,
+		GroupName:   groupName,
+		Clusters:    clusters,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	result := make([]model.Instance, 0, len(instances))
+	for _, in := range instances {
+		if in.Healthy == healthyOnly && in.Enable && in.Weight > 0 {
+			result = append(result, in)
+		}
+	}
+	return result, nil
 }
 
 func buildServiceInstanceList(serviceName string, instances []model.Instance) []*registry.ServiceInstance {

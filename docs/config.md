@@ -91,6 +91,21 @@
 
 ```
 
+## Nacos 服务全部下线时的处理
+
+`nacos.<名称>.client.update_cache_when_empty` 控制收到空实例列表时是否更新本地缓存，默认为 `true`：
+
+- `true`：服务全部下线后，RPC/HTTP 客户端不再选取已下线的实例，调用直接返回错误；实例重新上线后自动恢复。
+- `false`：忽略空列表，继续使用最后一次的非空实例。适用于更看重容灾、担心 nacos 异常时误推空列表的场景，代价是服务全部下线后仍会调用已下线的实例。
+
+```json
+"nacos":{
+	"aliyun":{
+		"client":{"namespace_id":"1cd02f66-fd24-4202-8009-32ffb0a3ac7e","update_cache_when_empty":false}
+	}
+}
+```
+
 ## IPC 的 Unix socket 共享目录
 
 Linux/macOS 使用 `global.IPCSocketDir` 将 IPC 名称映射到统一绝对路径，默认目录为 `/tmp/glue-ipc`。例如服务 `debugbasic` 使用 `/tmp/glue-ipc/glue-debugbasic`，客户端和服务端不再依赖相同的工作目录。Windows 仍使用原来的命名管道，不读取此变量。
