@@ -72,14 +72,13 @@ type RouterGroup struct {
 	basePath      string
 	middlewares   []middleware.Middleware
 	ServiceGroups map[string]*RouterWrapper
-	Children      map[string]*RouterGroup
+	Children      []*RouterGroup
 }
 
 func NewRouterGroup(basePath string) *RouterGroup {
 	return &RouterGroup{
 		basePath:      basePath,
 		ServiceGroups: make(map[string]*RouterWrapper),
-		Children:      make(map[string]*RouterGroup),
 	}
 }
 
@@ -98,14 +97,15 @@ func (group *RouterGroup) Use(middlewares ...middleware.Middleware) *RouterGroup
 
 // Group creates a new router group. You should add all the routes that have common middlewares or the same path prefix.
 // For example, all the routes that use a common middleware for authorization could be grouped.
+//
+// 相同的relativePath可以多次调用，每次返回独立的分组：共用路径前缀，各自的中间件互不影响。
 func (group *RouterGroup) Group(relativePath string, middlewares ...middleware.Middleware) *RouterGroup {
 	child := &RouterGroup{
-		middlewares:   group.combineHandlers(middlewares...),
+		middlewares:   append([]middleware.Middleware(nil), middlewares...),
 		basePath:      group.calculateAbsolutePath(relativePath),
 		ServiceGroups: make(map[string]*RouterWrapper),
-		Children:      make(map[string]*RouterGroup),
 	}
-	group.Children[relativePath] = child
+	group.Children = append(group.Children, child)
 	return child
 }
 
@@ -150,13 +150,6 @@ func (group *RouterGroup) Handle(relativePath string, handler interface{}, opts 
 		Group: svcGroup,
 		opts:  atomicOpts,
 	}
-}
-
-func (group *RouterGroup) combineHandlers(middlewares ...middleware.Middleware) []middleware.Middleware {
-	mergedHandlers := make([]middleware.Middleware, len(group.middlewares)+len(middlewares))
-	copy(mergedHandlers, group.middlewares)
-	copy(mergedHandlers[len(group.middlewares):], middlewares)
-	return mergedHandlers
 }
 
 func (group *RouterGroup) calculateAbsolutePath(relativePath string) string {
